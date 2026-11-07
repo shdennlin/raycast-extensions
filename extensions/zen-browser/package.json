@@ -73,6 +73,13 @@
       "subtitle": "Zen Browser",
       "description": "Search browser bookmarks.",
       "mode": "view"
+    },
+    {
+      "name": "search-all-tabs",
+      "title": "Search All Tabs",
+      "subtitle": "Zen Browser",
+      "description": "Search Essentials, pinned tabs and history across all spaces, and jump to a tab.",
+      "mode": "view"
     }
   ],
   "preferences": [
@@ -280,6 +287,7 @@
     "dev": "ray develop",
     "fix-lint": "ray lint --fix",
     "lint": "ray lint",
-    "publish": "ray publish"
+    "publish": "ray publish",
+    "test": "node --test \"tests/*.test.cjs\""
   }
 }

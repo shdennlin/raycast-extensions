@@ -4,6 +4,7 @@ import { SEARCH_ENGINE } from "../constants";
 import { Preferences, Shortcut } from "../interfaces";
 import { getNewTabShortcut } from "../util";
 
+export * from "./jump";
 export * from "./powershell";
 
 /**

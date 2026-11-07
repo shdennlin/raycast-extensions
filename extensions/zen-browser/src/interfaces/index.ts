@@ -74,3 +74,40 @@ export interface SessionSpace {
 }
 
 export type GroupedEntries = Map<string, HistoryEntry[]>;
+
+export interface SessionEntry {
+  url?: string;
+  title?: string;
+}
+
+export interface SessionTab {
+  entries: SessionEntry[];
+  index?: number;
+  pinned?: boolean;
+  zenEssential?: boolean;
+  zenWorkspace?: string | null;
+  groupId?: string | null;
+  zenSyncId?: string;
+}
+
+export interface SessionFolder {
+  id: string;
+  name: string;
+}
+
+export interface ZenSession {
+  tabs?: SessionTab[];
+  folders?: SessionFolder[];
+  spaces?: SessionSpace[];
+}
+
+export type TabKind = "essential" | "pinned";
+
+export interface TabEntry {
+  id: string;
+  kind: TabKind;
+  title: string;
+  url: string;
+  space?: string;
+  folder?: string;
+}

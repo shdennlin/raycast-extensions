@@ -1,6 +1,7 @@
 import { getPreferenceValues } from "@raycast/api";
 import { executeSQL } from "@raycast/utils";
-import { HistoryEntry, WorkspaceModel, SessionSpace } from "../interfaces";
+import { HistoryEntry, WorkspaceModel, ZenSession } from "../interfaces";
+import { escapeSqlString } from "./sql";
 import fs from "fs";
 import path from "path";
 
@@ -90,7 +91,7 @@ export const getShorcutsJsonPath = (): string => {
 };
 
 const whereClauses = (terms: string[]) => {
-  return terms.map((t) => `moz_places.title LIKE '%${t}%'`).join(" AND ");
+  return terms.map((t) => `moz_places.title LIKE '%${escapeSqlString(t)}%'`).join(" AND ");
 };
 
 export const getHistoryQuery = (query?: string, limitResults?: number) => {
@@ -144,9 +145,10 @@ export const getZenSessionsPath = (): string => {
   return path.join(userDirectoryPath, getProfileName(userDirectoryPath), "zen-sessions.jsonlz4");
 };
 
+export const readZenSession = (): ZenSession => decodeLZ4(fs.readFileSync(getZenSessionsPath()));
+
 export const readZenWorkspacesFromSession = (): WorkspaceModel[] => {
-  const raw = fs.readFileSync(getZenSessionsPath());
-  const session: { spaces?: SessionSpace[] } = decodeLZ4(raw);
+  const session = readZenSession();
   return (session.spaces ?? []).map((space, index) => ({
     uuid: space.uuid,
     name: space.name,

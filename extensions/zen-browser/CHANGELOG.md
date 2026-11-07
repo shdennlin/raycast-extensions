@@ -1,5 +1,9 @@
 # Zen Changelog
 
+## [Search All Tabs] - {PR-MERGE-DATE}
+
+- Added the **Search All Tabs** command: one list for your Essentials, your pinned tabs from every space (labelled with their space and folder) and your history. Choosing an Essential or pinned tab jumps to it in Zen, switching space if needed. On macOS it drives Zen's own "Switch to Tab" address-bar search with keystrokes, so it needs Automation (System Events) and Accessibility permission; it checks that Zen is in front before typing and tells you if the jump could not be confirmed. On Windows, choosing a tab opens its URL, as **Search History** does.
+
 ## [Fix New Tab Search and Windows History] - 2026-11-06
 
 - Fixed **New Tab** searches on Windows: a query with several words no longer opens a separate tab for each word, and searching with the **Browser Default** search engine no longer fails with a PowerShell error.

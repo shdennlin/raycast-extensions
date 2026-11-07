@@ -1,12 +1,34 @@
 import { Icon, List } from "@raycast/api";
 import { ZenActions } from "./index";
-import { HistoryEntry, WorkspaceEntry } from "../interfaces";
+import { HistoryEntry, TabEntry, WorkspaceEntry } from "../interfaces";
 import { getFavicon } from "@raycast/utils";
+import { tabLabel } from "../util/tabs";
 
 export class ZenListEntries {
   public static NewTabEntry = NewTabEntry;
   public static HistoryEntry = HistoryListEntry;
+  public static TabEntry = TabListEntry;
   public static WorkspaceEntry = WorkspaceListEntry;
+}
+
+function TabListEntry({ entry, collision }: { entry: TabEntry; collision: boolean }) {
+  const accessories: List.Item.Accessory[] = [{ text: tabLabel(entry) }];
+  if (collision) {
+    accessories.push({
+      icon: Icon.Warning,
+      tooltip: "Another open tab starts with this URL — Zen may switch to that one instead.",
+    });
+  }
+  return (
+    <List.Item
+      id={entry.id}
+      title={entry.title || entry.url}
+      subtitle={entry.url}
+      icon={getFavicon(entry.url)}
+      accessories={accessories}
+      actions={<ZenActions.TabItem entry={entry} />}
+    />
+  );
 }
 
 function NewTabEntry({ searchText }: { searchText?: string }) {
