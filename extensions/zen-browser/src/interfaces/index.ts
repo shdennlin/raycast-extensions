@@ -88,6 +88,7 @@ export interface SessionTab {
   zenWorkspace?: string | null;
   groupId?: string | null;
   zenSyncId?: string;
+  lastAccessed?: number;
 }
 
 export interface SessionFolder {
@@ -101,7 +102,7 @@ export interface ZenSession {
   spaces?: SessionSpace[];
 }
 
-export type TabKind = "essential" | "pinned";
+export type TabKind = "open" | "essential" | "pinned";
 
 export interface TabEntry {
   id: string;

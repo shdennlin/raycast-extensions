@@ -1,6 +1,6 @@
 import { getPreferenceValues } from "@raycast/api";
 import { executeSQL } from "@raycast/utils";
-import { HistoryEntry, WorkspaceModel, ZenSession } from "../interfaces";
+import { HistoryEntry, SessionTab, WorkspaceModel, ZenSession } from "../interfaces";
 import { escapeSqlString } from "./sql";
 import fs from "fs";
 import path from "path";
@@ -146,6 +146,21 @@ export const getZenSessionsPath = (): string => {
 };
 
 export const readZenSession = (): ZenSession => decodeLZ4(fs.readFileSync(getZenSessionsPath()));
+
+// The live session store holds every open tab (also the regular ones the Zen session file leaves out).
+// It is rewritten by Zen every few seconds, so a missing file just means "no open tabs known".
+export const readZenOpenTabs = (): SessionTab[] => {
+  const userDirectoryPath = userDataDirectoryPath();
+  const recoveryPath = path.join(
+    userDirectoryPath,
+    getProfileName(userDirectoryPath),
+    "sessionstore-backups",
+    "recovery.jsonlz4",
+  );
+  if (!fs.existsSync(recoveryPath)) return [];
+  const recovery: { windows?: { tabs?: SessionTab[] }[] } = decodeLZ4(fs.readFileSync(recoveryPath));
+  return (recovery.windows ?? []).flatMap((window) => window.tabs ?? []);
+};
 
 export const readZenWorkspacesFromSession = (): WorkspaceModel[] => {
   const session = readZenSession();

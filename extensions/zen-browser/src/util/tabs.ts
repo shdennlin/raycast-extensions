@@ -1,4 +1,4 @@
-import type { HistoryEntry, SessionTab, TabEntry, ZenSession } from "../interfaces";
+import type { HistoryEntry, SessionTab, TabEntry, TabKind, ZenSession } from "../interfaces";
 
 export function currentEntry(tab: SessionTab): { url: string; title: string } | undefined {
   const entries = tab.entries ?? [];
@@ -7,10 +7,28 @@ export function currentEntry(tab: SessionTab): { url: string; title: string } | 
   return { url: entry.url, title: entry.title ?? "" };
 }
 
-export function buildTabEntries(session: ZenSession): TabEntry[] {
-  const spaces = new Map((session.spaces ?? []).map((s) => [s.uuid, s.name]));
-  const folders = new Map((session.folders ?? []).map((f) => [f.id, f.name]));
+function lookups(session: ZenSession) {
+  return {
+    spaces: new Map((session.spaces ?? []).map((s) => [s.uuid, s.name])),
+    folders: new Map((session.folders ?? []).map((f) => [f.id, f.name])),
+  };
+}
 
+// Essentials belong to every space, so only pinned and open tabs carry a space and folder.
+function toEntry(tab: SessionTab, kind: TabKind, position: number, session: ZenSession): TabEntry | undefined {
+  const current = currentEntry(tab);
+  if (!current || current.url.startsWith("about:")) return undefined;
+
+  const entry: TabEntry = { id: tab.zenSyncId ?? `${kind}-${position}`, kind, title: current.title, url: current.url };
+  if (kind !== "essential") {
+    const { spaces, folders } = lookups(session);
+    entry.space = tab.zenWorkspace ? spaces.get(tab.zenWorkspace) : undefined;
+    entry.folder = tab.groupId ? folders.get(tab.groupId) : undefined;
+  }
+  return entry;
+}
+
+export function buildTabEntries(session: ZenSession): TabEntry[] {
   const essentials: TabEntry[] = [];
   const pinned: TabEntry[] = [];
 
@@ -18,24 +36,21 @@ export function buildTabEntries(session: ZenSession): TabEntry[] {
     const isEssential = tab.zenEssential === true;
     if (!isEssential && tab.pinned !== true) return;
 
-    const current = currentEntry(tab);
-    if (!current || current.url.startsWith("about:")) return;
-
-    const kind = isEssential ? "essential" : "pinned";
-    const entry: TabEntry = {
-      id: tab.zenSyncId ?? `${kind}-${position}`,
-      kind,
-      title: current.title,
-      url: current.url,
-    };
-    if (!isEssential) {
-      entry.space = tab.zenWorkspace ? spaces.get(tab.zenWorkspace) : undefined;
-      entry.folder = tab.groupId ? folders.get(tab.groupId) : undefined;
-    }
-    (isEssential ? essentials : pinned).push(entry);
+    const entry = toEntry(tab, isEssential ? "essential" : "pinned", position, session);
+    if (entry) (isEssential ? essentials : pinned).push(entry);
   });
 
   return [...essentials, ...pinned];
+}
+
+// Regular (non-pinned) tabs come from the live session store; the space and folder names
+// still come from the Zen session file. The most recently used tab is listed first.
+export function buildOpenTabEntries(openTabs: SessionTab[], session: ZenSession): TabEntry[] {
+  return openTabs
+    .map((tab, position) => ({ tab, position }))
+    .filter(({ tab }) => tab.pinned !== true && tab.zenEssential !== true)
+    .sort((a, b) => (b.tab.lastAccessed ?? 0) - (a.tab.lastAccessed ?? 0))
+    .flatMap(({ tab, position }) => toEntry(tab, "open", position, session) ?? []);
 }
 
 export function dedupeHistory(history: HistoryEntry[], tabs: TabEntry[]): HistoryEntry[] {

@@ -1,8 +1,8 @@
 import { ReactElement, useMemo } from "react";
 import { NotInstalledError, UnknownError } from "../components";
 import { HistoryEntry, TabEntry } from "../interfaces";
-import { readZenSession } from "../util";
-import { buildTabEntries, dedupeHistory, hasPrefixCollision, matchesQuery } from "../util/tabs";
+import { readZenOpenTabs, readZenSession } from "../util";
+import { buildOpenTabEntries, buildTabEntries, dedupeHistory, hasPrefixCollision, matchesQuery } from "../util/tabs";
 import { useHistorySearch } from "./useHistorySearch";
 
 type LoadedTabs = { all: TabEntry[]; collisions: Set<string>; errorView?: ReactElement };
@@ -10,7 +10,15 @@ type LoadedTabs = { all: TabEntry[]; collisions: Set<string>; errorView?: ReactE
 // The session file is read once per command launch, not on every keystroke.
 function loadTabs(): LoadedTabs {
   try {
-    const all = buildTabEntries(readZenSession());
+    const session = readZenSession();
+    // The live session store can be mid-write or unreadable; pinned tabs and history still work without it.
+    let open: TabEntry[] = [];
+    try {
+      open = buildOpenTabEntries(readZenOpenTabs(), session);
+    } catch {
+      open = [];
+    }
+    const all = [...open, ...buildTabEntries(session)];
     const collisions = new Set(all.filter((tab) => hasPrefixCollision(tab, all)).map((tab) => tab.id));
     return { all, collisions };
   } catch (e) {

@@ -78,7 +78,7 @@
       "name": "search-all-tabs",
       "title": "Search All Tabs",
       "subtitle": "Zen Browser",
-      "description": "Search Essentials, pinned tabs and history across all spaces, and jump to a tab.",
+      "description": "Search open tabs, Essentials, pinned tabs and history across all spaces, and jump to a tab.",
       "mode": "view"
     }
   ],

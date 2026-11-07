@@ -15,7 +15,15 @@ function loadModule() {
   return exports;
 }
 
-const { currentEntry, buildTabEntries, dedupeHistory, matchesQuery, hasPrefixCollision, tabLabel } = loadModule();
+const {
+  currentEntry,
+  buildTabEntries,
+  buildOpenTabEntries,
+  dedupeHistory,
+  matchesQuery,
+  hasPrefixCollision,
+  tabLabel,
+} = loadModule();
 
 // The module runs in a separate vm realm, so its arrays have a different prototype
 // and strict deepEqual rejects them; copy into this realm before comparing.
@@ -113,6 +121,62 @@ test("hasPrefixCollision is true only when another tab URL extends this URL", ()
   assert.equal(hasPrefixCollision(short, [short, long]), true);
   assert.equal(hasPrefixCollision(long, [short, long]), false);
   assert.equal(hasPrefixCollision(short, [short, twin]), false);
+});
+
+test("buildOpenTabEntries lists only regular tabs, skipping pinned, Essentials and about: pages", () => {
+  const entries = buildOpenTabEntries(
+    [
+      tab("https://regular.example/", "Regular"),
+      tab("https://pinned.example/", "Pinned", { pinned: true }),
+      tab("https://essential.example/", "Essential", { pinned: true, zenEssential: true }),
+      tab("about:blank", "about:blank"),
+      { entries: [] },
+    ],
+    session,
+  );
+  assert.deepEqual(
+    plain(entries.map((e) => [e.kind, e.url])),
+    [["open", "https://regular.example/"]],
+  );
+});
+
+test("buildOpenTabEntries labels each tab with its space and folder, tolerating unknown ones", () => {
+  const entries = buildOpenTabEntries(
+    [
+      tab("https://a.example/", "A", { zenWorkspace: "S1", groupId: "F1", zenSyncId: "sync-a" }),
+      tab("https://b.example/", "B", { zenWorkspace: "GONE", groupId: "NOPE" }),
+    ],
+    session,
+  );
+  const a = entries.find((e) => e.url === "https://a.example/");
+  const b = entries.find((e) => e.url === "https://b.example/");
+  assert.equal(a.space, "Health&Game");
+  assert.equal(a.folder, "Social Media");
+  assert.equal(a.id, "sync-a");
+  assert.equal(b.space, undefined);
+  assert.equal(b.folder, undefined);
+});
+
+test("buildOpenTabEntries puts the most recently used tab first", () => {
+  const entries = buildOpenTabEntries(
+    [
+      tab("https://old.example/", "Old", { lastAccessed: 1000 }),
+      tab("https://new.example/", "New", { lastAccessed: 3000 }),
+      tab("https://unknown.example/", "No timestamp"),
+      tab("https://mid.example/", "Mid", { lastAccessed: 2000 }),
+    ],
+    session,
+  );
+  assert.deepEqual(
+    plain(entries.map((e) => e.url)),
+    ["https://new.example/", "https://mid.example/", "https://old.example/", "https://unknown.example/"],
+  );
+});
+
+test("hasPrefixCollision also covers open tabs", () => {
+  const pinned = { id: "1", kind: "pinned", title: "Site", url: "https://site.example/" };
+  const open = { id: "2", kind: "open", title: "Page", url: "https://site.example/page" };
+  assert.equal(hasPrefixCollision(pinned, [pinned, open]), true);
 });
 
 test("tabLabel names the source of each tab", () => {

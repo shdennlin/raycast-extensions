@@ -16,9 +16,9 @@ New Tab search can be configured to search from the following sources:
 
 ## Search All Tabs
 
-Search your Essentials, your pinned tabs from every space and your history in one list, then jump to a tab.
+Search your open tabs, your Essentials, your pinned tabs from every space and your history in one list, then jump to a tab. Results are grouped in that order: Open Tabs (most recently used first), Essentials, Pinned, History.
 
-- On macOS, choosing an Essential or a pinned tab types `% ` and its URL into Zen's address bar (Zen's "Switch to Tab" search) and confirms the first match. Zen switches to the tab's space by itself.
+- On macOS, choosing an open, Essential or pinned tab types `% ` and its URL into Zen's address bar (Zen's "Switch to Tab" search) and confirms the first match. Zen switches to the tab's space by itself.
 - This sends keystrokes, so Raycast needs **Automation (System Events)** and **Accessibility** permission under System Settings → Privacy & Security. The command only types while Zen is the frontmost app, and shows a message if the jump could not be confirmed.
 - The jump finds the tab by URL. If another open tab's URL starts with the same address (for example another page on the same site), Zen may switch to that one instead; those rows show a warning icon.
 - On Windows, choosing a tab opens its URL.

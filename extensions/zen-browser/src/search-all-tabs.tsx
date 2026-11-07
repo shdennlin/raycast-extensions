@@ -11,11 +11,19 @@ export default function Command(): ReactElement {
     return errorView;
   }
 
+  const open = tabs.filter((tab) => tab.kind === "open");
   const essentials = tabs.filter((tab) => tab.kind === "essential");
   const pinned = tabs.filter((tab) => tab.kind === "pinned");
 
   return (
     <List onSearchTextChange={setSearchText} isLoading={isLoading} filtering={false} throttle={true}>
+      {open.length > 0 && (
+        <List.Section title="Open Tabs">
+          {open.map((tab) => (
+            <ZenListEntries.TabEntry entry={tab} collision={collisions.has(tab.id)} key={tab.id} />
+          ))}
+        </List.Section>
+      )}
       {essentials.length > 0 && (
         <List.Section title="Essentials">
           {essentials.map((tab) => (
