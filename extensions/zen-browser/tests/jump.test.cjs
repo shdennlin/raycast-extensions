@@ -25,6 +25,10 @@ const {
   runJump,
   hudMessageForResult,
   hudMessageForError,
+  buildSwitchToAsciiScript,
+  parseInputSwitchOutput,
+  buildRestoreInputSourceScript,
+  withAsciiInputSource,
 } = loadModule();
 
 // The module runs in a separate vm realm; copy results into this realm before deepEqual.
@@ -72,9 +76,18 @@ test("buildJumpScript sends the keys in order and never touches the clipboard", 
   assert.ok(order.every((i) => i >= 0), `missing a key step: ${order}`);
   assert.deepEqual(plain(order), plain([...order].sort((a, b) => a - b)));
   assert.ok(script.split('frontmost of process "zen"').length - 1 >= 2, "needs two frontmost checks");
-  assert.match(script, /delay 2\b/);
-  assert.match(script, /delay 1\.5\b/);
+  assert.match(script, /delay 0\.6\b/);
   assert.ok(!script.includes("clipboard"));
+});
+
+test("buildJumpScript polls the title after Enter and stops as soon as it changes", () => {
+  const script = buildJumpScript("https://www.reddit.com/");
+  const afterEnter = script.slice(script.indexOf("key code 36"));
+  assert.ok(!script.includes("delay 1.5"), "no fixed 1.5 s wait any more");
+  assert.match(afterEnter, /repeat 15 times/);
+  assert.ok(afterEnter.includes("if titleAfter is not titleBefore then exit repeat"));
+  assert.ok(afterEnter.indexOf("delay 0.1") < afterEnter.indexOf("name of front window"), "waits, then reads the title");
+  assert.ok(afterEnter.endsWith('return "OK" & linefeed & titleBefore & linefeed & titleAfter'));
 });
 
 test("buildJumpScript re-checks that Zen is frontmost between Down and Enter", () => {
@@ -186,6 +199,105 @@ test("hudMessageForError turns any thrown error into a visible message", () => {
     'Couldn\'t switch — Can\'t get window 1 of process "zen". Invalid index. (-1719)',
   );
   assert.equal(hudMessageForError("boom"), "Couldn't switch — boom");
+});
+
+test("buildSwitchToAsciiScript asks macOS for the ASCII-capable source and selects it", () => {
+  const script = buildSwitchToAsciiScript();
+  assert.ok(script.includes("TISCopyCurrentKeyboardInputSource"));
+  assert.ok(script.includes("TISCopyCurrentASCIICapableKeyboardInputSource"));
+  assert.ok(script.includes("TISSelectInputSource"));
+  assert.ok(!script.includes("clipboard"));
+});
+
+test("parseInputSwitchOutput reads SAME and SWITCHED, and rejects errors and garbage", () => {
+  assert.deepEqual(plain(parseInputSwitchOutput("SAME")), { switched: false });
+  assert.deepEqual(plain(parseInputSwitchOutput("SWITCHED:com.apple.inputmethod.TCIM.Zhuyin")), {
+    switched: true,
+    previousId: "com.apple.inputmethod.TCIM.Zhuyin",
+  });
+  assert.throws(() => parseInputSwitchOutput("ERROR:select failed -50"), /select failed/);
+  assert.throws(() => parseInputSwitchOutput("whatever"));
+});
+
+test("buildRestoreInputSourceScript embeds the id and refuses ids that could break out of the script", () => {
+  assert.ok(buildRestoreInputSourceScript("com.apple.inputmethod.TCIM.Zhuyin").includes("com.apple.inputmethod.TCIM.Zhuyin"));
+  assert.ok(buildRestoreInputSourceScript("com.apple.inputmethod.TCIM.Zhuyin").includes("TISSelectInputSource"));
+  assert.throws(() => buildRestoreInputSourceScript('x"); do shell script("echo pwned'));
+  assert.throws(() => buildRestoreInputSourceScript("has space"));
+  assert.throws(() => buildRestoreInputSourceScript(""));
+});
+
+function fakeInputSource({ sw = { switched: false }, switchFails = false, restoreFails = false } = {}) {
+  const calls = [];
+  return {
+    calls,
+    deps: {
+      switchToAscii: async () => {
+        calls.push("switch");
+        if (switchFails) throw new Error("cannot switch");
+        return sw;
+      },
+      restore: async (id) => {
+        calls.push(`restore:${id}`);
+        if (restoreFails) throw new Error("cannot restore");
+      },
+    },
+  };
+}
+
+test("withAsciiInputSource leaves the input source alone when it is already ASCII", async () => {
+  const fake = fakeInputSource({ sw: { switched: false } });
+  const result = await withAsciiInputSource(fake.deps, async () => {
+    fake.calls.push("run");
+    return 42;
+  });
+  assert.deepEqual(plain(result), { status: "ok", value: 42 });
+  assert.deepEqual(plain(fake.calls), ["switch", "run"]);
+});
+
+test("withAsciiInputSource switches first and restores the previous source after the run", async () => {
+  const fake = fakeInputSource({ sw: { switched: true, previousId: "zhuyin" } });
+  const result = await withAsciiInputSource(fake.deps, async () => {
+    fake.calls.push("run");
+    return "done";
+  });
+  assert.deepEqual(plain(result), { status: "ok", value: "done" });
+  assert.deepEqual(plain(fake.calls), ["switch", "run", "restore:zhuyin"]);
+});
+
+test("withAsciiInputSource restores the previous source even when the run throws", async () => {
+  const fake = fakeInputSource({ sw: { switched: true, previousId: "zhuyin" } });
+  await assert.rejects(
+    withAsciiInputSource(fake.deps, async () => {
+      fake.calls.push("run");
+      throw new Error("boom");
+    }),
+    /boom/,
+  );
+  assert.deepEqual(plain(fake.calls), ["switch", "run", "restore:zhuyin"]);
+});
+
+test("withAsciiInputSource does not run, and does not restore, when switching fails", async () => {
+  const fake = fakeInputSource({ switchFails: true });
+  const result = await withAsciiInputSource(fake.deps, async () => {
+    fake.calls.push("run");
+    return 1;
+  });
+  assert.deepEqual(plain(result), { status: "switch-failed" });
+  assert.deepEqual(plain(fake.calls), ["switch"]);
+});
+
+test("withAsciiInputSource still returns the result when restoring fails", async () => {
+  const fake = fakeInputSource({ sw: { switched: true, previousId: "zhuyin" }, restoreFails: true });
+  const result = await withAsciiInputSource(fake.deps, async () => "kept");
+  assert.deepEqual(plain(result), { status: "ok", value: "kept" });
+});
+
+test("hudMessageForResult explains an input-source failure", () => {
+  assert.equal(
+    hudMessageForResult({ outcome: "aborted", attempts: 0, reason: "input-source" }),
+    "Couldn't switch to an English input source — switch manually and try again",
+  );
 });
 
 test("hudMessageForResult uses the agreed copy for every outcome", () => {

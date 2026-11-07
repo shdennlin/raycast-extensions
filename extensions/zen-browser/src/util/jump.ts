@@ -1,8 +1,9 @@
-export const RESULT_WAIT_SECONDS = 2.0;
-export const VERIFY_WAIT_SECONDS = 1.5;
+export const RESULT_WAIT_SECONDS = 0.6;
+export const VERIFY_WAIT_SECONDS = 1.5; // upper bound: the title is polled and the wait ends as soon as it changes
+export const VERIFY_POLL_SECONDS = 0.1;
 export const MAX_RETRIES = 1;
 
-export type AbortReason = "not-frontmost" | "focus-lost" | "no-permission";
+export type AbortReason = "not-frontmost" | "focus-lost" | "no-permission" | "input-source";
 
 export type JumpAttempt =
   | { status: "aborted"; reason: AbortReason }
@@ -66,8 +67,12 @@ export function buildJumpScript(url: string): string {
     "  delay 0.3",
     '  if not (frontmost of process "zen") then return "ABORT:focus-lost"',
     "  key code 36",
-    `  delay ${VERIFY_WAIT_SECONDS}`,
-    '  set titleAfter to name of front window of process "zen"',
+    "  set titleAfter to titleBefore",
+    `  repeat ${Math.round(VERIFY_WAIT_SECONDS / VERIFY_POLL_SECONDS)} times`,
+    `    delay ${VERIFY_POLL_SECONDS}`,
+    '    set titleAfter to name of front window of process "zen"',
+    "    if titleAfter is not titleBefore then exit repeat",
+    "  end repeat",
     "end tell",
     'return "OK" & linefeed & titleBefore & linefeed & titleAfter',
   ].join("\n");
@@ -89,6 +94,92 @@ export function isAutomationPermissionError(e: unknown): boolean {
   return ["-1743", "Not authorized to send Apple events", "(1002)", "not allowed assistive access", "-25211"].some(
     (signature) => message.includes(signature),
   );
+}
+
+export type InputSwitch = { switched: boolean; previousId?: string };
+
+export type InputSourceDeps = {
+  switchToAscii: () => Promise<InputSwitch>;
+  restore: (previousId: string) => Promise<void>;
+};
+
+// An input method such as Zhuyin would turn the typed "% https://..." into composition text, so the
+// ASCII-capable layout is selected for the jump. Selecting it takes a moment to reach the key events.
+export function buildSwitchToAsciiScript(): string {
+  return [
+    'ObjC.import("Carbon");',
+    'ObjC.import("Foundation");',
+    "function idOf(source) {",
+    "  return ObjC.unwrap(ObjC.castRefToObject($.TISGetInputSourceProperty(source, $.kTISPropertyInputSourceID)));",
+    "}",
+    "var current = $.TISCopyCurrentKeyboardInputSource();",
+    "var ascii = $.TISCopyCurrentASCIICapableKeyboardInputSource();",
+    "var currentId = idOf(current);",
+    "var out;",
+    "if (currentId === idOf(ascii)) {",
+    '  out = "SAME";',
+    "} else {",
+    "  var status = $.TISSelectInputSource(ascii);",
+    "  if (status !== 0) {",
+    '    out = "ERROR:select failed " + status;',
+    "  } else {",
+    "    $.NSThread.sleepForTimeInterval(0.15);",
+    '    out = "SWITCHED:" + currentId;',
+    "  }",
+    "}",
+    "out;",
+  ].join("\n");
+}
+
+export function parseInputSwitchOutput(stdout: string): InputSwitch {
+  const output = stdout.trim();
+  if (output === "SAME") return { switched: false };
+  if (output.startsWith("SWITCHED:") && output.length > "SWITCHED:".length) {
+    return { switched: true, previousId: output.slice("SWITCHED:".length) };
+  }
+  if (output.startsWith("ERROR:")) throw new Error(output.slice("ERROR:".length));
+  throw new Error(`Unexpected output from the input source script: ${stdout}`);
+}
+
+export function buildRestoreInputSourceScript(previousId: string): string {
+  // The id comes from macOS, but it is embedded in a script, so only plain identifier characters are allowed.
+  if (!/^[A-Za-z0-9._-]+$/.test(previousId)) throw new Error(`Invalid input source id: ${previousId}`);
+  return [
+    'ObjC.import("Carbon");',
+    `var filter = $.NSDictionary.dictionaryWithObjectForKey($(${JSON.stringify(previousId)}), ObjC.castRefToObject($.kTISPropertyInputSourceID));`,
+    "var list = ObjC.castRefToObject($.TISCreateInputSourceList(filter, true));",
+    'var out = "ERROR:input source not found";',
+    "if (list.count > 0) {",
+    "  var status = $.TISSelectInputSource(list.objectAtIndex(0));",
+    '  out = status === 0 ? "OK" : "ERROR:select failed " + status;',
+    "}",
+    "out;",
+  ].join("\n");
+}
+
+// Runs `run` with an ASCII-capable input source selected and always puts the previous one back,
+// also when `run` throws. Failing to restore is swallowed: the result of the run matters more.
+export async function withAsciiInputSource<T>(
+  deps: InputSourceDeps,
+  run: () => Promise<T>,
+): Promise<{ status: "ok"; value: T } | { status: "switch-failed" }> {
+  let input: InputSwitch;
+  try {
+    input = await deps.switchToAscii();
+  } catch {
+    return { status: "switch-failed" };
+  }
+  try {
+    return { status: "ok", value: await run() };
+  } finally {
+    if (input.switched && input.previousId) {
+      try {
+        await deps.restore(input.previousId);
+      } catch {
+        // Nothing more can be done if macOS refuses to switch back.
+      }
+    }
+  }
 }
 
 export async function runJump(attempt: () => Promise<JumpAttempt>, expectedTitle: string): Promise<JumpResult> {
@@ -123,8 +214,12 @@ export function hudMessageForResult(result: JumpResult): string {
     case "failed":
       return `Couldn't switch — nothing changed after ${result.attempts} tries`;
     case "aborted":
-      return result.reason === "no-permission"
-        ? "Allow this app under System Settings → Privacy & Security → Automation (System Events) and Accessibility"
-        : "Cancelled — Zen wasn't in front";
+      if (result.reason === "no-permission") {
+        return "Allow this app under System Settings → Privacy & Security → Automation (System Events) and Accessibility";
+      }
+      if (result.reason === "input-source") {
+        return "Couldn't switch to an English input source — switch manually and try again";
+      }
+      return "Cancelled — Zen wasn't in front";
   }
 }
